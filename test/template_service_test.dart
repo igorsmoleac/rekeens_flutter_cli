@@ -41,6 +41,63 @@ void main() {
     },
   );
 
+  test('copyTemplate strips .tpl suffix from rendered file names', () async {
+    final source = Directory(p.join(tempDir.path, 'source'))..createSync();
+    final target = Directory(p.join(tempDir.path, 'target'))..createSync();
+
+    File(
+      p.join(source.path, '{{name}}_file.dart.tpl'),
+    ).writeAsStringSync('Hello {{name}}!');
+
+    await service.copyTemplate(
+      sourceDir: source.path,
+      targetDir: target.path,
+      variables: {'name': 'world'},
+    );
+
+    final copiedFile = File(p.join(target.path, 'world_file.dart'));
+    expect(copiedFile.existsSync(), isTrue);
+    expect(
+      File(p.join(target.path, 'world_file.dart.tpl')).existsSync(),
+      isFalse,
+    );
+    expect(copiedFile.readAsStringSync(), 'Hello world!');
+  });
+
+  test(
+    'renderFile resolves a missing source to its .tpl counterpart',
+    () async {
+      final sourcePath = p.join(tempDir.path, 'typography.dart');
+      File('$sourcePath.tpl').writeAsStringSync('class {{class_name}} {}');
+      final targetPath = p.join(tempDir.path, 'typography.dart');
+
+      await service.renderFile(
+        sourcePath: sourcePath,
+        targetPath: targetPath,
+        variables: {'class_name': 'Typography'},
+      );
+
+      expect(File(targetPath).readAsStringSync(), 'class Typography {}');
+    },
+  );
+
+  test('renderFile strips .tpl suffix from the target path', () async {
+    final sourcePath = p.join(tempDir.path, 'input.dart.tpl');
+    File(sourcePath).writeAsStringSync('class {{class_name}} {}');
+    final templateTargetPath = p.join(tempDir.path, 'output.dart.tpl');
+
+    await service.renderFile(
+      sourcePath: sourcePath,
+      targetPath: templateTargetPath,
+      variables: {'class_name': 'Output'},
+    );
+
+    final outputFile = File(p.join(tempDir.path, 'output.dart'));
+    expect(outputFile.existsSync(), isTrue);
+    expect(File(templateTargetPath).existsSync(), isFalse);
+    expect(outputFile.readAsStringSync(), 'class Output {}');
+  });
+
   test('copyTemplate creates directories', () async {
     final source = Directory(p.join(tempDir.path, 'source'))..createSync();
     final target = Directory(p.join(tempDir.path, 'target'))..createSync();

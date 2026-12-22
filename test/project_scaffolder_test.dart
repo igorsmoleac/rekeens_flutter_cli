@@ -145,6 +145,54 @@ void main() {
       );
     });
 
+    test('generates app_typography.dart without a .tpl suffix', () async {
+      final templateThemeDir = Directory(
+        p.join(
+          workingDir.path,
+          '.rekeens',
+          'templates',
+          'base',
+          'lib',
+          'app',
+          'theme',
+        ),
+      )..createSync(recursive: true);
+      File(
+        p.join(
+          projectRoot,
+          'templates',
+          'base',
+          'lib',
+          'app',
+          'theme',
+          'app_typography.dart.tpl',
+        ),
+      ).copySync(p.join(templateThemeDir.path, 'app_typography.dart.tpl'));
+      final scaffolder = makeScaffolder(makeRunner());
+
+      await scaffolder.scaffold('my_app', {
+        'platforms': ['android'],
+        'architecture': 'feature-first',
+        'state_management': 'none',
+        'router': 'none',
+        'networking': 'none',
+        'storage': 'none',
+        'localization': false,
+        'theme': 'material3',
+        'codegen': false,
+      });
+
+      final themeDir = p.join(projectDir.path, 'lib', 'app', 'theme');
+      expect(
+        File(p.join(themeDir, 'app_typography.dart')).existsSync(),
+        isTrue,
+      );
+      expect(
+        File(p.join(themeDir, 'app_typography.dart.tpl')).existsSync(),
+        isFalse,
+      );
+    });
+
     test('uses --exact when pin_versions is true', () async {
       createBaseTemplate();
       final scaffolder = makeScaffolder(makeRunner());

@@ -589,6 +589,10 @@ When scaffolding templates, Rekeens searches the following locations in order:
 2. **Project Local Templates**: `./.rekeens/templates/<category>/<subPath>`
 3. **Built-in Package Templates**
 
+### Template File Extensions
+
+Built-in templates whose placeholders make them invalid Dart source use the `.dart.tpl` extension. The renderer strips the trailing `.tpl` when writing generated files (for example, `app_typography.dart.tpl` becomes `app_typography.dart`). Templates that are already valid Dart may remain `.dart`; both forms are supported for built-in and override templates.
+
 ### Template Variables
 
 Templates utilize double-curly-brace placeholders:
