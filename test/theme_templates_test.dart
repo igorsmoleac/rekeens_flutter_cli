@@ -4,7 +4,7 @@ import 'package:path/path.dart' as p;
 import 'package:rekeens_flutter_cli/services/template_service.dart';
 import 'package:test/test.dart';
 
-/// Tests that the base theme templates (app_colors.dart, app_typography.dart,
+/// Tests that the base theme templates (app_colors.dart, app_typography.dart.tpl,
 /// app_theme.dart) render correctly with seed_color / font_family / theme
 /// variables and conditions.
 ///
@@ -53,7 +53,10 @@ void main() {
         'material3': useMaterial3 == 'true',
       },
     );
-    return File(targetPath).readAsStringSync();
+    final outputFileName = fileName.endsWith('.tpl')
+        ? fileName.substring(0, fileName.length - '.tpl'.length)
+        : fileName;
+    return File(p.join(tempDir.path, outputFileName)).readAsStringSync();
   }
 
   group('app_colors.dart template', () {
@@ -92,7 +95,7 @@ void main() {
   group('app_typography.dart template', () {
     test('includes font family when provided', () async {
       final content = await renderFile(
-        'app_typography.dart',
+        'app_typography.dart.tpl',
         seedColor: '0xFF2196F3',
         fontFamily: 'Roboto',
         useMaterial3: 'true',
@@ -120,7 +123,7 @@ void main() {
 
     test('uses null fontFamily when not provided', () async {
       final content = await renderFile(
-        'app_typography.dart',
+        'app_typography.dart.tpl',
         seedColor: '0xFF2196F3',
         fontFamily: '',
         useMaterial3: 'true',

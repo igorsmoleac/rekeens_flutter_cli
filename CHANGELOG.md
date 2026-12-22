@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.28.1
+
+- **pub.dev formatting score fix** — renamed parse-invalid Dart template sources to `.dart.tpl`; template rendering now strips `.tpl` from generated file names while continuing to support valid `.dart` templates, preventing `dart format`/`pana` parse errors during package scoring.
+
 ## 0.28.0
 
 - **Standalone test generator** — `rekeens g test <type> <feature> <name>` allows generating a test stub for an existing component without regenerating the component itself.

@@ -26,6 +26,7 @@ class TemplateService {
     )) {
       var relativePath = entity.path.substring(sourceDir.length + 1);
 
+      relativePath = _stripTemplateSuffix(relativePath);
       variables.forEach((key, value) {
         relativePath = relativePath.replaceAll('{{$key}}', value);
       });
@@ -59,7 +60,13 @@ class TemplateService {
     Map<String, bool>? conditions,
     Map<String, List<Map<String, String>>>? lists,
   }) async {
-    final sourceFile = File(sourcePath);
+    var sourceFile = File(sourcePath);
+    if (!sourceFile.existsSync() && !sourcePath.endsWith(_templateSuffix)) {
+      final templateSourceFile = File('$sourcePath$_templateSuffix');
+      if (templateSourceFile.existsSync()) {
+        sourceFile = templateSourceFile;
+      }
+    }
     if (!sourceFile.existsSync()) {
       throw Exception('Template file not found: $sourcePath');
     }
@@ -72,7 +79,7 @@ class TemplateService {
       lists: lists,
     );
 
-    final targetFile = File(targetPath);
+    final targetFile = File(_stripTemplateSuffix(targetPath));
     final targetParent = targetFile.parent;
     if (!targetParent.existsSync()) {
       targetParent.createSync(recursive: true);
@@ -152,9 +159,17 @@ class TemplateService {
     dotAll: true,
   );
 
+  static const _templateSuffix = '.tpl';
+
+  String _stripTemplateSuffix(String path) {
+    if (!path.endsWith(_templateSuffix)) return path;
+    return path.substring(0, path.length - _templateSuffix.length);
+  }
+
   bool _isTextFile(String path) {
     const textExtensions = [
       '.dart',
+      '.tpl',
       '.yaml',
       '.yml',
       '.json',
