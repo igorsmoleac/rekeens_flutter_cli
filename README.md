@@ -18,6 +18,13 @@
 
 ---
 
+<p align="center">
+  <p align="center">
+  <img src="https://raw.githubusercontent.com/igorsmoleac/rekeens_flutter_cli/main/assets/demo.gif" alt="Rekeens Flutter CLI Demo" width="800" />
+</p>
+
+---
+
 ## Highlights
 
 - **Deterministic Scaffolding** &mdash; Creates a runnable Flutter app with routing, theme tokens, error models, and networking pre-wired.
