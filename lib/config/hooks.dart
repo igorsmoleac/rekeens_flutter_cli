@@ -23,31 +23,43 @@ class HookConfig {
   }
 }
 
-/// The set of hooks for a single lifecycle point (before/after generate).
+/// The set of hooks for all supported lifecycle points.
 class HookSet {
   const HookSet({
     this.beforeGenerate = const [],
     this.afterGenerate = const [],
+    this.beforeCreate = const [],
+    this.afterCreate = const [],
   });
 
   final List<HookConfig> beforeGenerate;
   final List<HookConfig> afterGenerate;
+  final List<HookConfig> beforeCreate;
+  final List<HookConfig> afterCreate;
 
-  bool get isEmpty => beforeGenerate.isEmpty && afterGenerate.isEmpty;
+  bool get isEmpty =>
+      beforeGenerate.isEmpty &&
+      afterGenerate.isEmpty &&
+      beforeCreate.isEmpty &&
+      afterCreate.isEmpty;
 }
 
-/// Context passed to [HookRunner] — the generator invocation details.
+/// Context passed to [HookRunner] — the command invocation details.
 class HookContext {
   const HookContext({
     required this.generatorType,
     required this.featureName,
     this.entityName,
+    this.projectName,
+    this.workingDirectory,
     this.dryRun = false,
   });
 
   final String generatorType;
   final String featureName;
   final String? entityName;
+  final String? projectName;
+  final String? workingDirectory;
   final bool dryRun;
 }
 
@@ -65,6 +77,9 @@ class HookRunner {
   /// In `--dry-run` mode, logs the command that would be executed without
   /// actually running it.
   Future<void> runHooks(List<HookConfig> hooks, HookContext context) async {
+    final effectiveWorkingDirectory =
+        context.workingDirectory ?? _workingDirectory;
+
     for (final hook in hooks) {
       if (!hook.appliesTo(context.generatorType)) continue;
 
@@ -85,11 +100,14 @@ class HookRunner {
       if (context.entityName != null) {
         env['REKEENS_ENTITY_NAME'] = context.entityName!;
       }
+      if (context.projectName != null) {
+        env['REKEENS_PROJECT_NAME'] = context.projectName!;
+      }
 
       final result = await Process.run(
         _shellExecutable(),
         [..._shellFlags(), hook.run],
-        workingDirectory: _workingDirectory,
+        workingDirectory: effectiveWorkingDirectory,
         environment: env,
       );
 

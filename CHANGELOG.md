@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.29.0
+
+- **Template drift detection and upgrades** — new `rekeens diff-templates` and `rekeens upgrade` commands compare an existing project against the current scaffolding templates and synchronize missing or outdated files
+  - `rekeens diff-templates [--path <dir>]` re-renders the base, bootstrap, and core templates using the project name from `pubspec.yaml` and the `defaults` in the project's `rekeens.yaml`; CRLF/CR line endings are normalized before comparison, user feature code under `lib/features/` is excluded, and files are grouped as added, modified, or unchanged
+  - Modified text files are shown as unified diffs with three lines of context from a new LCS-based line-diff implementation (`lib/utils/simple_line_diff.dart`), including hunk headers and missing-final-newline markers; binary files are byte-compared and reported without line diffs
+  - `rekeens upgrade [--path <dir>] [-n|--dry-run] [-f|--force]` prints a create/update plan, previews changes without writing in dry-run mode, asks before applying changes in interactive sessions unless `--force` is passed, and creates parent directories while writing text or binary template output
+  - Invalid project input is rejected with explicit errors, including missing or malformed `rekeens.yaml` defaults, unsupported option values, invalid seed colors, and target paths that exist but are not files
+- **Template resolution caching** — `TemplateResolver` now memoizes successful template directory lookups in a static `Map` whose key is a record of category, sub-path, working directory, package-root override, and home directory; the new static `clearCache()` method invalidates cached paths for tests and template-override changes
+- **Project creation lifecycle hooks** — `rekeens create` now supports `before_create` and `after_create` hook lists in `rekeens.yaml` in addition to the existing generation hooks
+  - `before_create` runs in the invoking parent directory before scaffolding, so a failing hook prevents project creation; `after_create` runs inside the newly created project directory
+  - `--hooks` remains enabled by default, `--no-hooks` skips create hooks for an invocation, and `--dry-run` logs the hooks that would run without executing them
+  - Hook environments include `REKEENS_GENERATOR_TYPE=create`, `REKEENS_FEATURE_NAME=<project>`, and `REKEENS_PROJECT_NAME=<project>`; examples were added to `rekeens config init`, `example/rekeens.yaml.example`, `README.md`, and `DOCUMENTATION.md`
+- **Lazy generator registry** — `GenerateCommand` now dispatches through an injectable, `Map`-based `GeneratorHandler` registry instead of eagerly constructing generators and switching on type; generator instances are created only when their handler runs, with shared invocation state carried by the new `GenerateInvocation` type
+- **End-to-end feature tutorial** — `DOCUMENTATION.md` gained "Tutorial: Building a Feature", a complete `catalog_app`/`products` walkthrough covering project creation, all generator types, exact generated code, domain/data/presentation wiring, routing, formatting, analysis, tests, runtime behavior, and the standalone test generator
+- **Repository documentation and community health** — added structured GitHub templates for bug reports and feature requests plus a pull-request checklist; `README.md` now displays the Codecov coverage badge and the `assets/demo.gif` CLI demonstration, with the reproducible `demo.tape` recording script included
+- **E2E workflow reproducibility** — the smoke workflow now pins Flutter to `3.44.9` instead of floating on the latest stable release
+
 ## 0.28.1
 
 - **pub.dev formatting score fix** — renamed parse-invalid Dart template sources to `.dart.tpl`; template rendering now strips `.tpl` from generated file names while continuing to support valid `.dart` templates, preventing `dart format`/`pana` parse errors during package scoring.

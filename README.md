@@ -12,7 +12,15 @@
   <a href="https://flutter.dev"><img src="https://img.shields.io/badge/Flutter-3.x-02569B.svg" alt="Flutter"></a>
   <a href="https://github.com/igorsmoleac/rekeens_flutter_cli/actions"><img src="https://img.shields.io/github/actions/workflow/status/igorsmoleac/rekeens_flutter_cli/dart.yml?branch=main" alt="CI Status"></a>
   <a href="https://github.com/igorsmoleac/rekeens_flutter_cli/actions"><img src="https://img.shields.io/github/actions/workflow/status/igorsmoleac/rekeens_flutter_cli/e2e_smoke.yml?branch=main" alt="E2E Smoke"></a>
+  <a href="https://codecov.io/gh/igorsmoleac/rekeens_flutter_cli"><img src="https://codecov.io/gh/igorsmoleac/rekeens_flutter_cli/graph/badge.svg?branch=main" alt="Codecov"></a>
   <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/license-MIT-green.svg" alt="License"></a>
+</p>
+
+---
+
+<p align="center">
+  <p align="center">
+  <img src="https://raw.githubusercontent.com/igorsmoleac/rekeens_flutter_cli/main/assets/demo.gif" alt="Rekeens Flutter CLI Demo" width="800" />
 </p>
 
 ---
@@ -24,7 +32,7 @@
 - **Typed Code Generators** &mdash; Scaffolds features, screens, repositories, services, datasources, use cases, providers, and typed models with serialization.
 - **State Management Adaptability** &mdash; Auto-detects Riverpod (`StateNotifier`) or BLoC (`Cubit`) in the target project.
 - **Presets and Configs** &mdash; Predefined profiles (`minimal`, `mobile`, `full`) and team-wide defaults via `rekeens.yaml`.
-- **Pre/Post Generation Hooks** &mdash; Executes arbitrary shell commands (format, analyze, code generation) around CLI actions.
+- **Lifecycle Hooks** &mdash; Executes arbitrary shell commands (format, analyze, code generation) around project creation and component generation.
 - **Environment Diagnostics** &mdash; Built-in `doctor` command to inspect your local Flutter and Dart toolchain.
 
 For complete specifications and template override guides, see the [Technical Documentation](DOCUMENTATION.md).
@@ -170,6 +178,10 @@ defaults:
   codegen: false
 
 hooks:
+  before_create:
+    - echo "Starting project creation"
+  after_create:
+    - echo "Project created"
   after_generate:
     - run: dart format lib/
       description: Auto-format generated Dart files

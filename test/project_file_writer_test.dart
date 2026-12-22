@@ -271,7 +271,10 @@ void main() {
       );
       final content = arbFile.readAsStringSync();
       expect(content.contains('{{project_name}}'), isFalse);
-      expect(content.contains(tempProject.path), isTrue);
+      expect(
+        content.contains('"appTitle": "${p.basename(tempProject.path)}"'),
+        isTrue,
+      );
     });
 
     test(

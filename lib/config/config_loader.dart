@@ -38,6 +38,43 @@ class ConfigLoader {
     }
   }
 
+  static Map<String, dynamic> loadProjectDefaults({
+    required String workingDirectory,
+  }) {
+    final configFile = p.join(workingDirectory, 'rekeens.yaml');
+    if (!File(configFile).existsSync()) {
+      throw FormatException(
+        'rekeens.yaml not found in project directory "$workingDirectory". '
+        'Run "rekeens config init" or restore the project configuration.',
+      );
+    }
+
+    final content = File(configFile).readAsStringSync();
+    Object? yamlMap;
+    try {
+      yamlMap = loadYaml(content);
+    } catch (error) {
+      throw FormatException(
+        'Failed to parse rekeens.yaml at "$configFile": $error',
+      );
+    }
+
+    if (yamlMap is! Map) {
+      throw FormatException(
+        'rekeens.yaml at "$configFile" must contain a YAML map.',
+      );
+    }
+
+    final defaults = yamlMap['defaults'];
+    if (defaults is! YamlMap) {
+      throw FormatException(
+        'rekeens.yaml at "$configFile" must contain a "defaults" section.',
+      );
+    }
+
+    return _convertYamlMap(defaults);
+  }
+
   /// Loads the top-level `analysis_options` section from `rekeens.yaml`.
   ///
   /// Unlike [load] (which reads the `defaults` section), this returns the
@@ -139,10 +176,17 @@ class ConfigLoader {
       final hooksSection = yamlMap['hooks'];
       if (hooksSection is! YamlMap) return const HookSet();
 
-      final before = _parseHookList(hooksSection['before_generate']);
-      final after = _parseHookList(hooksSection['after_generate']);
+      final beforeGenerate = _parseHookList(hooksSection['before_generate']);
+      final afterGenerate = _parseHookList(hooksSection['after_generate']);
+      final beforeCreate = _parseHookList(hooksSection['before_create']);
+      final afterCreate = _parseHookList(hooksSection['after_create']);
 
-      return HookSet(beforeGenerate: before, afterGenerate: after);
+      return HookSet(
+        beforeGenerate: beforeGenerate,
+        afterGenerate: afterGenerate,
+        beforeCreate: beforeCreate,
+        afterCreate: afterCreate,
+      );
     } catch (error) {
       effectiveLog.warn(
         'Failed to parse hooks in rekeens.yaml at "$configFile": '

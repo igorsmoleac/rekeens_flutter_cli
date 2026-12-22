@@ -26,7 +26,7 @@ class TemplateService {
     )) {
       var relativePath = entity.path.substring(sourceDir.length + 1);
 
-      relativePath = _stripTemplateSuffix(relativePath);
+      relativePath = stripTemplateSuffix(relativePath);
       variables.forEach((key, value) {
         relativePath = relativePath.replaceAll('{{$key}}', value);
       });
@@ -37,7 +37,7 @@ class TemplateService {
         Directory(targetPath).createSync(recursive: true);
       } else if (entity is File) {
         final file = entity;
-        if (_isTextFile(file.path)) {
+        if (isTextFile(file.path)) {
           var content = await file.readAsString();
           content = renderContent(
             content,
@@ -60,6 +60,27 @@ class TemplateService {
     Map<String, bool>? conditions,
     Map<String, List<Map<String, String>>>? lists,
   }) async {
+    final content = await renderFileContent(
+      sourcePath: sourcePath,
+      variables: variables,
+      conditions: conditions,
+      lists: lists,
+    );
+
+    final targetFile = File(stripTemplateSuffix(targetPath));
+    final targetParent = targetFile.parent;
+    if (!targetParent.existsSync()) {
+      targetParent.createSync(recursive: true);
+    }
+    await targetFile.writeAsString(content);
+  }
+
+  Future<String> renderFileContent({
+    required String sourcePath,
+    required Map<String, String> variables,
+    Map<String, bool>? conditions,
+    Map<String, List<Map<String, String>>>? lists,
+  }) async {
     var sourceFile = File(sourcePath);
     if (!sourceFile.existsSync() && !sourcePath.endsWith(_templateSuffix)) {
       final templateSourceFile = File('$sourcePath$_templateSuffix');
@@ -71,20 +92,13 @@ class TemplateService {
       throw Exception('Template file not found: $sourcePath');
     }
 
-    var content = await sourceFile.readAsString();
-    content = renderContent(
+    final content = await sourceFile.readAsString();
+    return renderContent(
       content,
       variables,
       conditions: conditions,
       lists: lists,
     );
-
-    final targetFile = File(_stripTemplateSuffix(targetPath));
-    final targetParent = targetFile.parent;
-    if (!targetParent.existsSync()) {
-      targetParent.createSync(recursive: true);
-    }
-    await targetFile.writeAsString(content);
   }
 
   String renderContent(
@@ -161,12 +175,12 @@ class TemplateService {
 
   static const _templateSuffix = '.tpl';
 
-  String _stripTemplateSuffix(String path) {
+  String stripTemplateSuffix(String path) {
     if (!path.endsWith(_templateSuffix)) return path;
     return path.substring(0, path.length - _templateSuffix.length);
   }
 
-  bool _isTextFile(String path) {
+  bool isTextFile(String path) {
     const textExtensions = [
       '.dart',
       '.tpl',

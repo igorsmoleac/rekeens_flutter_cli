@@ -439,6 +439,45 @@ hooks:
       expect(result.afterGenerate[0].run, 'echo "after"');
     });
 
+    test('loads before_create and after_create hooks', () {
+      File(p.join(tempDir.path, 'rekeens.yaml')).writeAsStringSync('''
+hooks:
+  before_create:
+    - echo "before create"
+  after_create:
+    - run: dart pub get
+      description: Install dependencies
+''');
+
+      final result = ConfigLoader.loadHooks(
+        workingDirectory: tempDir.path,
+        homeDirectory: fakeHome.path,
+      );
+
+      expect(result.beforeCreate.length, 1);
+      expect(result.beforeCreate[0].run, 'echo "before create"');
+      expect(result.beforeCreate[0].when, isNull);
+      expect(result.afterCreate.length, 1);
+      expect(result.afterCreate[0].run, 'dart pub get');
+      expect(result.afterCreate[0].description, 'Install dependencies');
+    });
+
+    test('create hooks default to empty when omitted', () {
+      File(p.join(tempDir.path, 'rekeens.yaml')).writeAsStringSync('''
+hooks:
+  before_generate:
+    - echo "before"
+''');
+
+      final result = ConfigLoader.loadHooks(
+        workingDirectory: tempDir.path,
+        homeDirectory: fakeHome.path,
+      );
+
+      expect(result.beforeCreate, isEmpty);
+      expect(result.afterCreate, isEmpty);
+    });
+
     test('loads map-style hooks with when and description', () {
       File(p.join(tempDir.path, 'rekeens.yaml')).writeAsStringSync('''
 hooks:

@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:args/command_runner.dart';
+import 'package:path/path.dart' as p;
 import 'package:rekeens_flutter_cli/commands/generate_command.dart';
 import 'package:rekeens_flutter_cli/config/hooks.dart';
 import 'package:test/test.dart';
@@ -25,8 +28,16 @@ void main() {
 
     test('throws UsageException for unknown generator type', () {
       expect(
-        () => runner.run(['generate', 'unknown', 'thing']),
-        throwsA(isA<UsageException>()),
+        () => runner.run(['generate', 'unknown', 'thing', '--no-hooks']),
+        throwsA(
+          isA<UsageException>().having(
+            (e) => e.message,
+            'message',
+            'Unknown generator type "unknown". Available: feature, screen, '
+                'model, repository, service, provider, entity, usecase, '
+                'datasource, test',
+          ),
+        ),
       );
     });
 
@@ -203,6 +214,151 @@ void main() {
     });
   });
 
+  group('generator registry', () {
+    test('contains all supported generator types in stable order', () {
+      expect(
+        GenerateCommand().generatorRegistry.keys,
+        orderedEquals(_supportedGeneratorTypes),
+      );
+    });
+
+    test(
+      'resolves every supported generator type through the registry',
+      () async {
+        for (final type in _supportedGeneratorTypes) {
+          final factoryCalls = <String>[];
+          final invocations = <String, GenerateInvocation>{};
+          final r = CommandRunner<void>('rekeens', 'test');
+          r.addCommand(
+            GenerateCommand(
+              generatorRegistry: _recordingRegistry(
+                factoryCalls: factoryCalls,
+                invocations: invocations,
+              ),
+            ),
+          );
+
+          await r.run(['generate', type, ..._argumentsFor(type), '--no-hooks']);
+
+          expect(factoryCalls, [type], reason: type);
+          expect(invocations.keys.single, type, reason: type);
+        }
+      },
+    );
+
+    test('only calls the factory for the requested generator type', () async {
+      final factoryCalls = <String>[];
+      final invocations = <String, GenerateInvocation>{};
+      final r = CommandRunner<void>('rekeens', 'test');
+      r.addCommand(
+        GenerateCommand(
+          generatorRegistry: _recordingRegistry(
+            factoryCalls: factoryCalls,
+            invocations: invocations,
+          ),
+        ),
+      );
+
+      expect(factoryCalls, isEmpty);
+
+      await r.run(['generate', 'screen', 'auth', 'login', '--no-hooks']);
+
+      expect(factoryCalls, ['screen']);
+      expect(invocations.keys.single, 'screen');
+    });
+
+    test('passes parsed arguments and flags to the resolved factory', () async {
+      final factoryCalls = <String>[];
+      final invocations = <String, GenerateInvocation>{};
+      final r = CommandRunner<void>('rekeens', 'test');
+      r.addCommand(
+        GenerateCommand(
+          generatorRegistry: _recordingRegistry(
+            factoryCalls: factoryCalls,
+            invocations: invocations,
+          ),
+        ),
+      );
+
+      await r.run([
+        'generate',
+        'model',
+        'auth',
+        'user',
+        'name:string',
+        '--force',
+        '--dry-run',
+        '--no-tests',
+        '--no-hooks',
+      ]);
+
+      final invocation = invocations['model']!;
+      expect(invocation.positionalArguments, ['auth', 'user', 'name:string']);
+      expect(invocation.force, isTrue);
+      expect(invocation.dryRun, isTrue);
+      expect(invocation.withTests, isFalse);
+      expect(invocation.addFields, isEmpty);
+      expect(invocation.removeFields, isEmpty);
+    });
+
+    test('passes the base URL option to the datasource factory', () async {
+      final factoryCalls = <String>[];
+      final invocations = <String, GenerateInvocation>{};
+      final r = CommandRunner<void>('rekeens', 'test');
+      r.addCommand(
+        GenerateCommand(
+          generatorRegistry: _recordingRegistry(
+            factoryCalls: factoryCalls,
+            invocations: invocations,
+          ),
+        ),
+      );
+
+      await r.run([
+        'generate',
+        'datasource',
+        'auth',
+        'user_api',
+        '--base-url',
+        'https://api.example.com',
+        '--no-hooks',
+      ]);
+
+      expect(invocations['datasource']!.baseUrl, 'https://api.example.com');
+    });
+
+    test('passes model update flags to the resolved factory', () async {
+      final factoryCalls = <String>[];
+      final invocations = <String, GenerateInvocation>{};
+      final r = CommandRunner<void>('rekeens', 'test');
+      r.addCommand(
+        GenerateCommand(
+          generatorRegistry: _recordingRegistry(
+            factoryCalls: factoryCalls,
+            invocations: invocations,
+          ),
+        ),
+      );
+
+      await r.run([
+        'generate',
+        'model',
+        'auth',
+        'user',
+        '--add-field',
+        'email:string',
+        '--remove-field',
+        'age',
+        '--no-hooks',
+      ]);
+
+      final invocation = invocations['model']!;
+      expect(invocation.positionalArguments, ['auth', 'user']);
+      expect(invocation.addFields, ['email:string']);
+      expect(invocation.removeFields, ['age']);
+    });
+  });
+
   group('hooks flag', () {
     test('accepts --no-hooks flag without error', () async {
       final fakeRunner = _FakeHookRunner();
@@ -219,12 +375,80 @@ void main() {
       await r.run(['generate', 'feature', 'auth', '--no-hooks', '--dry-run']);
       expect(fakeRunner.runCalls, 0);
     });
+
+    test('runs generate hooks around the resolved factory', () async {
+      final tempDir = Directory.systemTemp.createTempSync('generate_hooks_');
+      addTearDown(() {
+        if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+      });
+      File(p.join(tempDir.path, 'rekeens.yaml')).writeAsStringSync(
+        'hooks:\n'
+        '  before_generate:\n'
+        '    - run: before\n'
+        '  after_generate:\n'
+        '    - run: after\n',
+      );
+
+      final events = <String>[];
+      final fakeRunner = _FakeHookRunner(
+        onRun: (hooks) => events.add(hooks.single.run),
+      );
+      final r = CommandRunner<void>('rekeens', 'test');
+      r.addCommand(
+        GenerateCommand(
+          hookRunner: fakeRunner,
+          workingDirectory: tempDir.path,
+          generatorRegistry: <String, GeneratorHandler>{
+            'feature': (invocation) async {
+              events.add('generator');
+            },
+          },
+        ),
+      );
+
+      await r.run(['generate', 'feature', 'auth']);
+
+      expect(events, ['before', 'generator', 'after']);
+    });
   });
 }
 
-class _FakeHookRunner extends HookRunner {
-  _FakeHookRunner() : super();
+const _supportedGeneratorTypes = <String>[
+  'feature',
+  'screen',
+  'model',
+  'repository',
+  'service',
+  'provider',
+  'entity',
+  'usecase',
+  'datasource',
+  'test',
+];
 
+List<String> _argumentsFor(String type) {
+  if (type == 'test') return ['model', 'auth', 'user'];
+  if (type == 'feature') return ['auth'];
+  return ['auth', 'user'];
+}
+
+Map<String, GeneratorHandler> _recordingRegistry({
+  required List<String> factoryCalls,
+  required Map<String, GenerateInvocation> invocations,
+}) {
+  return <String, GeneratorHandler>{
+    for (final type in _supportedGeneratorTypes)
+      type: (invocation) async {
+        factoryCalls.add(type);
+        invocations[type] = invocation;
+      },
+  };
+}
+
+class _FakeHookRunner extends HookRunner {
+  _FakeHookRunner({this.onRun}) : super();
+
+  final void Function(List<HookConfig> hooks)? onRun;
   int runCalls = 0;
   List<String> generatorTypes = [];
 
@@ -232,5 +456,6 @@ class _FakeHookRunner extends HookRunner {
   Future<void> runHooks(List<HookConfig> hooks, HookContext context) async {
     runCalls++;
     generatorTypes.add(context.generatorType);
+    onRun?.call(hooks);
   }
 }
