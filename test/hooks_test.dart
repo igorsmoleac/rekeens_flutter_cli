@@ -56,6 +56,13 @@ void main() {
       const set = HookSet(beforeGenerate: [HookConfig(run: 'echo')]);
       expect(set.isEmpty, isFalse);
     });
+
+    test('isEmpty is false when create hooks are non-empty', () {
+      const beforeSet = HookSet(beforeCreate: [HookConfig(run: 'echo')]);
+      const afterSet = HookSet(afterCreate: [HookConfig(run: 'echo')]);
+      expect(beforeSet.isEmpty, isFalse);
+      expect(afterSet.isEmpty, isFalse);
+    });
   });
 
   group('HookRunner.runHooks', () {
@@ -124,6 +131,45 @@ void main() {
 
       final content = File(envFile).readAsStringSync();
       expect(content.contains('myfeature'), isTrue);
+    });
+
+    test('passes REKEENS_PROJECT_NAME env var when present', () async {
+      final runner = runnerWithCapture();
+      final envFile = p.join(tempDir.path, 'env_project.txt');
+
+      const context = HookContext(
+        generatorType: 'create',
+        featureName: 'my_app',
+        projectName: 'my_app',
+      );
+
+      final cmd = Platform.isWindows
+          ? 'set REKEENS_PROJECT_NAME> $envFile'
+          : 'echo \$REKEENS_PROJECT_NAME > "$envFile"';
+      await runner.runHooks([HookConfig(run: cmd)], context);
+
+      final content = File(envFile).readAsStringSync();
+      expect(content.contains('my_app'), isTrue);
+    });
+
+    test('uses the working directory provided by the context', () async {
+      final runner = runnerWithCapture();
+      final nestedDir = Directory(p.join(tempDir.path, 'nested'))..createSync();
+      final context = HookContext(
+        generatorType: 'create',
+        featureName: 'my_app',
+        projectName: 'my_app',
+        workingDirectory: nestedDir.path,
+      );
+
+      const markerName = 'hook_cwd_marker.txt';
+      final cmd = Platform.isWindows
+          ? 'echo done> $markerName'
+          : 'echo done > "$markerName"';
+      await runner.runHooks([HookConfig(run: cmd)], context);
+
+      expect(File(p.join(nestedDir.path, markerName)).existsSync(), isTrue);
+      expect(File(p.join(tempDir.path, markerName)).existsSync(), isFalse);
     });
 
     test('skips hooks not matching generator type', () async {

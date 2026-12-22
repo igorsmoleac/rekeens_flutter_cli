@@ -24,7 +24,7 @@
 - **Typed Code Generators** &mdash; Scaffolds features, screens, repositories, services, datasources, use cases, providers, and typed models with serialization.
 - **State Management Adaptability** &mdash; Auto-detects Riverpod (`StateNotifier`) or BLoC (`Cubit`) in the target project.
 - **Presets and Configs** &mdash; Predefined profiles (`minimal`, `mobile`, `full`) and team-wide defaults via `rekeens.yaml`.
-- **Pre/Post Generation Hooks** &mdash; Executes arbitrary shell commands (format, analyze, code generation) around CLI actions.
+- **Lifecycle Hooks** &mdash; Executes arbitrary shell commands (format, analyze, code generation) around project creation and component generation.
 - **Environment Diagnostics** &mdash; Built-in `doctor` command to inspect your local Flutter and Dart toolchain.
 
 For complete specifications and template override guides, see the [Technical Documentation](DOCUMENTATION.md).
@@ -170,6 +170,10 @@ defaults:
   codegen: false
 
 hooks:
+  before_create:
+    - echo "Starting project creation"
+  after_create:
+    - echo "Project created"
   after_generate:
     - run: dart format lib/
       description: Auto-format generated Dart files

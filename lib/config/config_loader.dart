@@ -176,10 +176,17 @@ class ConfigLoader {
       final hooksSection = yamlMap['hooks'];
       if (hooksSection is! YamlMap) return const HookSet();
 
-      final before = _parseHookList(hooksSection['before_generate']);
-      final after = _parseHookList(hooksSection['after_generate']);
+      final beforeGenerate = _parseHookList(hooksSection['before_generate']);
+      final afterGenerate = _parseHookList(hooksSection['after_generate']);
+      final beforeCreate = _parseHookList(hooksSection['before_create']);
+      final afterCreate = _parseHookList(hooksSection['after_create']);
 
-      return HookSet(beforeGenerate: before, afterGenerate: after);
+      return HookSet(
+        beforeGenerate: beforeGenerate,
+        afterGenerate: afterGenerate,
+        beforeCreate: beforeCreate,
+        afterCreate: afterCreate,
+      );
     } catch (error) {
       effectiveLog.warn(
         'Failed to parse hooks in rekeens.yaml at "$configFile": '

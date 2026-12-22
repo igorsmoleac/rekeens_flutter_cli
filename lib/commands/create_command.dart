@@ -1,4 +1,9 @@
+import 'dart:io';
+
 import 'package:args/command_runner.dart';
+import 'package:path/path.dart' as p;
+import 'package:rekeens_flutter_cli/config/config_loader.dart';
+import 'package:rekeens_flutter_cli/config/hooks.dart';
 import 'package:rekeens_flutter_cli/services/options_resolver.dart';
 import 'package:rekeens_flutter_cli/services/project_scaffolder.dart';
 import 'package:rekeens_flutter_cli/utils/dependency_resolver.dart';
@@ -8,8 +13,16 @@ class CreateCommand extends Command<void> {
   CreateCommand({
     OptionsResolver? optionsResolver,
     ProjectScaffolder? scaffolder,
-  }) : _optionsResolver = optionsResolver ?? OptionsResolver(),
-       _scaffolder = scaffolder ?? ProjectScaffolder() {
+    HookRunner? hookRunner,
+    String? workingDirectory,
+  }) : _optionsResolver =
+           optionsResolver ??
+           OptionsResolver(workingDirectory: workingDirectory),
+       _scaffolder =
+           scaffolder ?? ProjectScaffolder(workingDirectory: workingDirectory),
+       _hookRunner =
+           hookRunner ?? HookRunner(workingDirectory: workingDirectory),
+       _workingDirectory = workingDirectory {
     argParser.addOption(
       'preset',
       help: 'Use a preset configuration (minimal, mobile, full)',
@@ -25,6 +38,11 @@ class CreateCommand extends Command<void> {
       abbr: 'n',
       help: 'Show what would be done without making changes.',
       defaultsTo: false,
+    );
+    argParser.addFlag(
+      'hooks',
+      help: 'Run before/after create hooks from rekeens.yaml.',
+      defaultsTo: true,
     );
     argParser.addFlag(
       'codegen',
@@ -73,6 +91,8 @@ class CreateCommand extends Command<void> {
 
   final OptionsResolver _optionsResolver;
   final ProjectScaffolder _scaffolder;
+  final HookRunner _hookRunner;
+  final String? _workingDirectory;
 
   @override
   String get name => 'create';
@@ -87,18 +107,54 @@ class CreateCommand extends Command<void> {
   Future<void> run() async {
     final projectName = _readProjectName();
     final options = _optionsResolver.resolve(argResults!, usage: usage);
+    final dryRun = argResults!['dry-run'] as bool;
+    final hooksEnabled = argResults!['hooks'] as bool;
 
     logger.info('Selected options:');
     options.forEach((key, value) => logger.detail('  $key: $value'));
 
-    if (argResults!['dry-run'] as bool) {
-      _printDryRun(projectName, options);
-      return;
+    final hookSet = hooksEnabled
+        ? ConfigLoader.loadHooks(workingDirectory: _workingDirectory)
+        : const HookSet();
+    final parentDirectory = _parentDirectory();
+    final projectDirectory = p.normalize(p.join(parentDirectory, projectName));
+    final beforeContext = HookContext(
+      generatorType: 'create',
+      featureName: projectName,
+      projectName: projectName,
+      workingDirectory: parentDirectory,
+      dryRun: dryRun,
+    );
+    final afterContext = HookContext(
+      generatorType: 'create',
+      featureName: projectName,
+      projectName: projectName,
+      workingDirectory: projectDirectory,
+      dryRun: dryRun,
+    );
+
+    if (hooksEnabled && hookSet.beforeCreate.isNotEmpty) {
+      await _hookRunner.runHooks(hookSet.beforeCreate, beforeContext);
     }
 
-    logger.info('Creating Flutter project "$projectName"...');
-    await _scaffolder.scaffold(projectName, options);
-    logger.success('Project created successfully.');
+    if (dryRun) {
+      _printDryRun(projectName, options);
+    } else {
+      logger.info('Creating Flutter project "$projectName"...');
+      await _scaffolder.scaffold(projectName, options);
+    }
+
+    if (hooksEnabled && hookSet.afterCreate.isNotEmpty) {
+      await _hookRunner.runHooks(hookSet.afterCreate, afterContext);
+    }
+
+    if (!dryRun) {
+      logger.success('Project created successfully.');
+    }
+  }
+
+  String _parentDirectory() {
+    return p.normalize(p.absolute(_workingDirectory ?? Directory.current.path));
   }
 
   String _readProjectName() {

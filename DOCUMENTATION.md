@@ -235,6 +235,7 @@ rekeens create my_app \
 | `--codegen` | `--codegen`, `--no-codegen` | `false` | Adds `build_runner`, `freezed`, `json_serializable` |
 | `--pin-versions` | `--pin-versions`, `--no-pin-versions` | `false` | Pins dependency versions with `flutter pub add --exact` for reproducible installs |
 | `-n, --dry-run` | Flag | `false` | Previews actions without creating files |
+| `--hooks` | `--hooks`, `--no-hooks` | `true` | Runs `before_create` / `after_create` hooks from `rekeens.yaml` (see [Hooks](#hooks)) |
 | `-v, --verbose` | Flag | `false` | Enables verbose diagnostic output |
 
 ---
@@ -427,18 +428,22 @@ rekeens g datasource auth user_api
 
 ### Hooks
 
-`rekeens.yaml` supports a `hooks` section that runs shell commands before and after every `rekeens generate` invocation. This is useful for auto-formatting generated code, running analysis, updating DI registrations, or any other post-generation task.
+`rekeens.yaml` supports a `hooks` section that runs shell commands before and after `rekeens create` and `rekeens generate` invocations. This is useful for auto-formatting generated code, running analysis, updating DI registrations, or any other lifecycle automation.
 
 Each hook entry is either a **plain string** (runs for all generator types) or a **map** with three fields:
 
 | Field | Required | Description |
 |:---|:---|:---|
 | `run` | yes | Shell command to execute (via `sh -c` on Linux/macOS, `cmd /c` on Windows) |
-| `when` | no | List of generator types that trigger this hook (e.g. `[model, entity]`). Omit to run for all generators. |
+| `when` | no | List of generator types that trigger this hook (e.g. `[model, entity]`). Omit to run for all types. Create hooks use the type `create`. |
 | `description` | no | Human-readable label shown in logs |
 
 ```yaml
 hooks:
+  before_create:
+    - echo "Starting project creation"
+  after_create:
+    - echo "Project created"
   before_generate:
     - echo "Starting generation"
   after_generate:
@@ -453,16 +458,19 @@ hooks:
 
 | Variable | Example | Description |
 |:---|:---|:---|
-| `REKEENS_GENERATOR_TYPE` | `model` | The generator type (`feature`, `screen`, `model`, `repository`, `service`, `provider`, `entity`, `usecase`) |
-| `REKEENS_FEATURE_NAME` | `auth` | The feature name argument |
+| `REKEENS_GENERATOR_TYPE` | `model` | The generator type (`feature`, `screen`, `model`, `repository`, `service`, `provider`, `entity`, `usecase`, `datasource`, `test`); `create` for project creation hooks |
+| `REKEENS_FEATURE_NAME` | `auth` | The feature name argument for generation; the project name for creation hooks |
 | `REKEENS_ENTITY_NAME` | `user` | The entity/model/screen/etc. name (if provided) |
+| `REKEENS_PROJECT_NAME` | `my_app` | The project name (creation hooks only) |
 
 **Behavior**:
-- Hooks run in the project's working directory (where `rekeens.yaml` is located).
+- Generate hooks run in the project's working directory (where `rekeens.yaml` is located).
+- `before_create` hooks run in the directory from which `rekeens create` is invoked (the target project's parent directory), because the project directory does not exist yet.
+- `after_create` hooks run in the newly created project directory.
+- Create hook definitions are loaded before creation through the same `rekeens.yaml` resolution chain as other config (local → home directory); the already-loaded `after_create` definitions then execute inside the new project.
 - `--dry-run` skips hook execution and logs what would have run.
 - `--no-hooks` disables hooks entirely for that invocation.
-- A hook with a non-zero exit code stops the pipeline and throws an exception (after-generate hooks won't run if a before-generate hook fails).
-- Hooks are loaded from the same `rekeens.yaml` resolution chain as other config (local → home directory).
+- A hook with a non-zero exit code stops the pipeline and throws an exception. If a `before_create` hook fails, scaffolding is not started; likewise, after-generate hooks won't run if a before-generate hook fails.
 
 ### Generated Test Stubs
 
