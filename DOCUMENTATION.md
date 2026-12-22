@@ -33,17 +33,23 @@ A runnable example that drives every generator through the public API and prints
    - [Datasource Generator](#datasource-generator)
    - [Common Generator Flags](#common-generator-flags)
    - [Hooks](#hooks)
-5. [Listing System (`list`)](#5-listing-system-list)
-6. [Configuration Management (`rekeens.yaml`)](#6-configuration-management-rekeensyaml)
+5. [Tutorial: Building a Feature](#5-tutorial-building-a-feature)
+   - [Create the Project](#51-create-the-project)
+   - [Generate the Components](#52-generate-the-components)
+   - [Inspect the Generated Output](#53-inspect-the-generated-output)
+   - [Wire the Generated Layers](#54-wire-the-generated-layers)
+   - [Analyze, Test, and Run](#55-analyze-test-and-run)
+6. [Listing System (`list`)](#6-listing-system-list)
+7. [Configuration Management (`rekeens.yaml`)](#7-configuration-management-rekeensyaml)
    - [Schema Specification](#schema-specification)
    - [Resolution Precedence](#resolution-precedence)
    - [Initializing Configuration (`config init`)](#initializing-configuration-config-init)
-7. [Custom Template System](#7-custom-template-system)
+8. [Custom Template System](#8-custom-template-system)
    - [Template Resolution Hierarchy](#template-resolution-hierarchy)
    - [Template Variables](#template-variables)
-8. [CI/CD Integration](#8-cicd-integration)
-9. [Troubleshooting & FAQ](#9-troubleshooting--faq)
-10. [Development & Contributing](#10-development--contributing)
+9. [CI/CD Integration](#9-cicd-integration)
+10. [Troubleshooting & FAQ](#10-troubleshooting--faq)
+11. [Development & Contributing](#11-development--contributing)
 
 ---
 
@@ -245,7 +251,7 @@ rekeens g <type> <feature_name> [args] [options]
 
 ### Feature Generator
 
-Scaffolds a new feature directory structure with `data/`, `domain/`, and `presentation/` layers and a starter page. Automatically adds a `GoRoute` (or route constant for non-go_router projects) to `lib/app/router.dart` for the feature's page.
+Scaffolds a new feature directory structure with `data/`, `domain/`, and `presentation/` layers and a starter page. When `lib/app/router.dart` is in the recognized route-list shape, it adds a `GoRoute` (or route constant for non-go_router projects) for the feature's page.
 
 ```bash
 rekeens g feature authentication
@@ -255,7 +261,7 @@ rekeens g feature authentication
 
 ### Screen Generator
 
-Creates a screen page widget inside `lib/features/<feature>/presentation/pages/`. Automatically adds a nested route to `lib/app/router.dart`.
+Creates a screen page widget inside `lib/features/<feature>/presentation/pages/`. When `lib/app/router.dart` is in the recognized route-list shape, it adds a nested route.
 
 ```bash
 rekeens g screen authentication login
@@ -264,6 +270,8 @@ rekeens g screen authentication login
 ```
 
 Route auto-generation is idempotent — running the same generator twice will not duplicate the route entry. If `router.dart` does not exist, the updater logs a warning and skips.
+
+In v0.28.1, automatic insertion expects a multi-line `GoRouter` route list. Because `rekeens create` formats the initial single-route list onto one line, the updater can add the page imports without inserting the `GoRoute` entries while still logging the route as added. Inspect `lib/app/router.dart` after generation; the tutorial's [Routes and navigation](#routes-and-navigation) example shows the expected entries.
 
 ### Model Generator & Field Type System
 
@@ -477,7 +485,549 @@ Test stubs use `package:{{project_name}}/...` imports resolved from `pubspec.yam
 
 ---
 
-## 5. Listing System (`list`)
+## 5. Tutorial: Building a Feature
+
+This tutorial builds a read-only `products` feature in a new `catalog_app`. It starts with the `full` preset (Riverpod, go_router, Dio), uses every generator, and wires the generated components into a screen that loads products from the public DummyJSON endpoint at `https://dummyjson.com/products`.
+
+The generators produce independent starter implementations; they do not infer an API schema or dependency-injection graph. The generated output shown below is exact for v0.28.1. The wiring files are application-specific replacements, not additional generator output.
+
+### 5.1 Create the Project
+
+```bash
+rekeens create catalog_app --preset=full
+cd catalog_app
+```
+
+The `full` preset selects the `android`, `ios`, `windows`, `linux`, `macos`, and `web` platforms; Riverpod; go_router; Dio; secure storage; localization; Material 3; the Roboto font family; and codegen dependencies.
+
+The preset's `codegen` option adds `build_runner`, `freezed`, and `json_serializable` as dev dependencies. The v0.28.1 model template uses handwritten `fromJson`/`toJson` serialization and no `part` files, so this tutorial does not require a `build_runner` run.
+
+### 5.2 Generate the Components
+
+Run these commands from the `catalog_app` project root. `--no-tests` is used for components whose placeholder implementations this tutorial replaces; the standalone test generator is demonstrated at the end.
+
+```bash
+rekeens g feature products --no-tests
+rekeens g entity products product --no-tests
+rekeens g model products product id:int name:string --no-tests
+rekeens g model products product \
+  --add-field price:double? \
+  --add-field thumbnail:string? \
+  --add-field rating:double?
+rekeens g datasource products products \
+  --base-url=https://dummyjson.com \
+  --no-tests
+rekeens g repository products product --no-tests
+rekeens g usecase products get_products --no-tests
+rekeens g service products product_api --no-tests
+rekeens g provider products product_list --no-tests
+rekeens g screen products product_list --no-tests
+rekeens g test model products product
+```
+
+There is no `--fields` option in v0.28.1. Initial model fields are positional `name:type` arguments. `--add-field` and `--remove-field` are update-mode options and cannot be combined with positional fields in the same command.
+
+The resulting feature structure is:
+
+```text
+lib/features/products/
+├── data/
+│   ├── datasources/
+│   │   ├── products_datasource.dart
+│   │   └── products_datasource_impl.dart
+│   ├── models/
+│   │   └── product_model.dart
+│   ├── repositories/
+│   │   └── product_repository_impl.dart
+│   └── services/
+│       └── product_api_service.dart
+├── domain/
+│   ├── entities/
+│   │   └── product_entity.dart
+│   ├── repositories/
+│   │   └── product_repository.dart
+│   └── usecases/
+│       └── get_products_usecase.dart
+└── presentation/
+    ├── pages/
+    │   ├── product_list_screen.dart
+    │   └── products_page.dart
+    ├── providers/
+    │   ├── product_list_provider.dart
+    │   └── product_list_state.dart
+    └── widgets/
+```
+
+The standalone test command creates `test/features/products/data/models/product_model_test.dart`. The feature and screen generators also attempt to register `/products` and `/products/product_list` in `lib/app/router.dart`; verify those entries as described in [Wire the Generated Layers](#54-wire-the-generated-layers).
+
+### 5.3 Inspect the Generated Output
+
+After the two model commands, `lib/features/products/data/models/product_model.dart` contains:
+
+```dart
+class ProductModel {
+  final int id;
+  final String name;
+  final double? price;
+  final String? thumbnail;
+  final double? rating;
+
+  const ProductModel({
+    required this.id,
+    required this.name,
+    this.price,
+    this.thumbnail,
+    this.rating,
+  });
+
+  factory ProductModel.fromJson(Map<String, dynamic> json) {
+    return ProductModel(
+      id: json['id'] as int,
+      name: json['name'] as String,
+      price: (json['price'] as num?)?.toDouble(),
+      thumbnail: json['thumbnail'] as String?,
+      rating: (json['rating'] as num?)?.toDouble(),
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'name': name,
+      'price': price,
+      'thumbnail': thumbnail,
+      'rating': rating,
+    };
+  }
+}
+```
+
+The generated datasource interface in `lib/features/products/data/datasources/products_datasource.dart` is intentionally small:
+
+```dart
+abstract class ProductsDataSource {
+  Future<Map<String, dynamic>> fetchData();
+  Future<void> postData(Map<String, dynamic> data);
+}
+```
+
+Although the project uses Dio, the v0.28.1 datasource implementation template is self-contained `dart:io` `HttpClient` code and does not consume `lib/core/network/dio_client.dart`. The wiring below keeps the generated datasource interface but replaces its implementation so transport flows through `ProductApiService` and the generated `DioClient`.
+
+### 5.4 Wire the Generated Layers
+
+Replace the contents of the following generated files. The file paths remain unchanged.
+
+#### Domain contracts
+
+`lib/features/products/domain/entities/product_entity.dart`:
+
+```dart
+class ProductEntity {
+  const ProductEntity({
+    required this.id,
+    required this.name,
+    this.price,
+    this.thumbnail,
+    this.rating,
+  });
+
+  final int id;
+  final String name;
+  final double? price;
+  final String? thumbnail;
+  final double? rating;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) || other is ProductEntity && other.id == id;
+
+  @override
+  int get hashCode => id.hashCode;
+}
+```
+
+`lib/features/products/domain/repositories/product_repository.dart`:
+
+```dart
+import '../entities/product_entity.dart';
+
+abstract class ProductRepository {
+  Future<List<ProductEntity>> getProducts();
+}
+```
+
+`lib/features/products/domain/usecases/get_products_usecase.dart`:
+
+```dart
+import '../entities/product_entity.dart';
+import '../repositories/product_repository.dart';
+
+class GetProductsUseCase {
+  const GetProductsUseCase(this._repository);
+
+  final ProductRepository _repository;
+
+  Future<List<ProductEntity>> call() {
+    return _repository.getProducts();
+  }
+}
+```
+
+#### Data implementation
+
+`lib/features/products/data/services/product_api_service.dart`:
+
+```dart
+import '../../../../core/network/dio_client.dart';
+
+class ProductApiService {
+  ProductApiService(this._client);
+
+  final DioClient _client;
+
+  Future<Map<String, dynamic>> fetchProducts({int limit = 20}) {
+    return _client.get<Map<String, dynamic>>(
+      '/products',
+      query: <String, dynamic>{'limit': limit},
+    );
+  }
+
+  Future<void> addProduct(Map<String, dynamic> data) async {
+    await _client.post<Map<String, dynamic>>('/products/add', body: data);
+  }
+}
+```
+
+`lib/features/products/data/datasources/products_datasource_impl.dart`:
+
+```dart
+import '../services/product_api_service.dart';
+import 'products_datasource.dart';
+
+class ProductsDataSourceImpl implements ProductsDataSource {
+  ProductsDataSourceImpl(this._service);
+
+  final ProductApiService _service;
+
+  @override
+  Future<Map<String, dynamic>> fetchData() {
+    return _service.fetchProducts();
+  }
+
+  @override
+  Future<void> postData(Map<String, dynamic> data) {
+    return _service.addProduct(data);
+  }
+}
+```
+
+`lib/features/products/data/repositories/product_repository_impl.dart`:
+
+```dart
+import '../../domain/entities/product_entity.dart';
+import '../../domain/repositories/product_repository.dart';
+import '../datasources/products_datasource.dart';
+import '../models/product_model.dart';
+
+class ProductRepositoryImpl implements ProductRepository {
+  ProductRepositoryImpl(this._dataSource);
+
+  final ProductsDataSource _dataSource;
+
+  @override
+  Future<List<ProductEntity>> getProducts() async {
+    final response = await _dataSource.fetchData();
+    final rawItems = response['products'];
+    if (rawItems is! List<dynamic>) {
+      return const <ProductEntity>[];
+    }
+
+    return rawItems.map((item) {
+      final json = Map<String, dynamic>.from(item as Map<String, dynamic>);
+      // DummyJSON calls the display name field "title"; ProductModel uses "name".
+      json['name'] = json['title'] ?? json['name'];
+      final model = ProductModel.fromJson(json);
+      return ProductEntity(
+        id: model.id,
+        name: model.name,
+        price: model.price,
+        thumbnail: model.thumbnail,
+        rating: model.rating,
+      );
+    }).toList();
+  }
+}
+```
+
+The request path is now:
+
+`ProductListScreen` → `productListProvider` → `GetProductsUseCase` → `ProductRepository` → `ProductsDataSource` → `ProductApiService` → `DioClient`.
+
+#### Presentation state and provider
+
+`lib/features/products/presentation/providers/product_list_state.dart`:
+
+```dart
+import '../../domain/entities/product_entity.dart';
+
+class ProductListState {
+  const ProductListState({
+    this.products = const [],
+    this.isLoading = false,
+    this.errorMessage,
+  });
+
+  final List<ProductEntity> products;
+  final bool isLoading;
+  final String? errorMessage;
+}
+```
+
+`lib/features/products/presentation/providers/product_list_provider.dart`:
+
+```dart
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart';
+
+import '../../../../core/network/dio_client.dart';
+import '../../../../core/network/network_config.dart';
+import '../../data/datasources/products_datasource.dart';
+import '../../data/datasources/products_datasource_impl.dart';
+import '../../data/repositories/product_repository_impl.dart';
+import '../../data/services/product_api_service.dart';
+import '../../domain/repositories/product_repository.dart';
+import '../../domain/usecases/get_products_usecase.dart';
+import 'product_list_state.dart';
+
+final dioClientProvider = Provider<DioClient>((ref) {
+  return DioClient(const NetworkConfig(baseUrl: 'https://dummyjson.com'));
+});
+
+final productApiServiceProvider = Provider<ProductApiService>((ref) {
+  return ProductApiService(ref.watch(dioClientProvider));
+});
+
+final productsDataSourceProvider = Provider<ProductsDataSource>((ref) {
+  return ProductsDataSourceImpl(ref.watch(productApiServiceProvider));
+});
+
+final productRepositoryProvider = Provider<ProductRepository>((ref) {
+  return ProductRepositoryImpl(ref.watch(productsDataSourceProvider));
+});
+
+final getProductsUseCaseProvider = Provider<GetProductsUseCase>((ref) {
+  return GetProductsUseCase(ref.watch(productRepositoryProvider));
+});
+
+final productListProvider =
+    StateNotifierProvider<ProductListNotifier, ProductListState>((ref) {
+      return ProductListNotifier(ref.watch(getProductsUseCaseProvider));
+    });
+
+class ProductListNotifier extends StateNotifier<ProductListState> {
+  ProductListNotifier(this._getProducts) : super(const ProductListState());
+
+  final GetProductsUseCase _getProducts;
+
+  Future<void> loadProducts() async {
+    state = const ProductListState(isLoading: true);
+    try {
+      final products = await _getProducts();
+      state = ProductListState(products: products);
+    } catch (error) {
+      state = ProductListState(errorMessage: error.toString());
+    }
+  }
+}
+```
+
+The v0.28.1 provider template uses `StateNotifierProvider`. In Riverpod 3.x that API is exported by `package:flutter_riverpod/legacy.dart`, which is why the wiring includes that import. Projects pinned to Riverpod 2.x already export it from `package:flutter_riverpod/flutter_riverpod.dart` and should omit the legacy import.
+
+#### Screen
+
+`lib/features/products/presentation/pages/product_list_screen.dart`:
+
+```dart
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../providers/product_list_provider.dart';
+import '../providers/product_list_state.dart';
+
+class ProductListScreen extends ConsumerStatefulWidget {
+  const ProductListScreen({super.key});
+
+  @override
+  ConsumerState<ProductListScreen> createState() => _ProductListScreenState();
+}
+
+class _ProductListScreenState extends ConsumerState<ProductListScreen> {
+  @override
+  void initState() {
+    super.initState();
+    Future<void>.microtask(
+      () => ref.read(productListProvider.notifier).loadProducts(),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = ref.watch(productListProvider);
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Products')),
+      body: _buildBody(state),
+    );
+  }
+
+  Widget _buildBody(ProductListState state) {
+    if (state.isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    final errorMessage = state.errorMessage;
+    if (errorMessage != null) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(errorMessage, textAlign: TextAlign.center),
+            const SizedBox(height: 12),
+            FilledButton(
+              onPressed: () =>
+                  ref.read(productListProvider.notifier).loadProducts(),
+              child: const Text('Retry'),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (state.products.isEmpty) {
+      return const Center(child: Text('No products found.'));
+    }
+
+    return RefreshIndicator(
+      onRefresh: () => ref.read(productListProvider.notifier).loadProducts(),
+      child: ListView.builder(
+        physics: const AlwaysScrollableScrollPhysics(),
+        itemCount: state.products.length,
+        itemBuilder: (context, index) {
+          final product = state.products[index];
+          final price = product.price;
+          final thumbnail = product.thumbnail;
+
+          return ListTile(
+            leading: thumbnail == null
+                ? null
+                : Image.network(
+                    thumbnail,
+                    width: 48,
+                    height: 48,
+                    fit: BoxFit.cover,
+                    errorBuilder: (context, error, stackTrace) =>
+                        const Icon(Icons.image_not_supported_outlined),
+                  ),
+            title: Text(product.name),
+            subtitle: Text(
+              'Rating: ${product.rating?.toStringAsFixed(1) ?? '-'}',
+            ),
+            trailing: price == null
+                ? null
+                : Text('\$${price.toStringAsFixed(2)}'),
+          );
+        },
+      ),
+    );
+  }
+}
+```
+
+#### Routes and navigation
+
+In v0.28.1, inspect `lib/app/router.dart` after running the feature and screen generators. `rekeens create` formats the initial route list onto one line; in that state the route updater can add the screen imports without inserting the corresponding `GoRoute` entries, even though it logs the route as added. Ensure the file contains both routes, for example:
+
+```dart
+import 'package:go_router/go_router.dart';
+
+import '../features/home/presentation/pages/home_page.dart';
+import '../features/products/presentation/pages/product_list_screen.dart';
+import '../features/products/presentation/pages/products_page.dart';
+
+final appRouter = GoRouter(
+  routes: [
+    GoRoute(path: '/', builder: (context, state) => const HomePage()),
+    GoRoute(
+      path: '/products',
+      builder: (context, state) => const ProductsPage(),
+    ),
+    GoRoute(
+      path: '/products/product_list',
+      builder: (context, state) => const ProductListScreen(),
+    ),
+  ],
+);
+```
+
+Finally, make the generated home page navigate to the new screen. Replace `lib/features/home/presentation/pages/home_page.dart` with:
+
+```dart
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+
+class HomePage extends StatelessWidget {
+  const HomePage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('catalog_app')),
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('Welcome to catalog_app'),
+            const SizedBox(height: 16),
+            FilledButton(
+              onPressed: () => context.go('/products/product_list'),
+              child: const Text('Open products'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+```
+
+Keeping the `Welcome to catalog_app` text also keeps the scaffolded `test/widget_test.dart` assertion valid.
+
+### 5.5 Analyze, Test, and Run
+
+Format and verify the project:
+
+```bash
+dart format lib test
+flutter analyze
+flutter test
+flutter run
+```
+
+`flutter test` runs the standalone generated model test at `test/features/products/data/models/product_model_test.dart` and the scaffolded `test/widget_test.dart`. The model test remains valid because `id` and `name` are the only required constructor fields; the fields added with `--add-field` are nullable.
+
+When the application starts, select **Open products**. The screen shows a loading indicator, performs the GET request, renders the first 20 products, supports pull-to-refresh, and shows a retry action if the request fails.
+
+If `--no-tests` is omitted during component generation, the additional generated test stubs target the original placeholder APIs (`getItems`, `performAction`, `doSomething`, and the placeholder screen text). Update those tests after replacing the implementations.
+
+No `build_runner` step is required for the code in this tutorial. If you later introduce Freezed or `json_serializable` annotations, run:
+
+```bash
+dart run build_runner build --delete-conflicting-outputs
+```
+
+---
+
+## 6. Listing System (`list`)
 
 To inspect all available presets, generators, and syntax examples directly in the CLI:
 
@@ -487,7 +1037,7 @@ rekeens list
 
 ---
 
-## 6. Configuration Management (`rekeens.yaml`)
+## 7. Configuration Management (`rekeens.yaml`)
 
 Project or global defaults can be declared in a `rekeens.yaml` file to standardize project configuration.
 
@@ -567,7 +1117,7 @@ rekeens config init --force
 
 ---
 
-## 7. Custom Template System
+## 8. Custom Template System
 
 Rekeens supports custom template overrides. You can replace the default boilerplate templates with your own customized versions.
 
@@ -634,7 +1184,7 @@ void main() {
 
 ---
 
-## 8. CI/CD Integration
+## 9. CI/CD Integration
 
 The CLI is designed for non-interactive execution in automated build and scaffolding pipelines.
 
@@ -661,7 +1211,7 @@ rekeens g model payments transaction id:string amount:double status:string --for
 
 ---
 
-## 9. Troubleshooting & FAQ
+## 10. Troubleshooting & FAQ
 
 ### 1. `rekeens: command not found`
 
@@ -694,7 +1244,7 @@ rekeens g model <feature> user [fields]
 
 ---
 
-## 10. Development & Contributing
+## 11. Development & Contributing
 
 ### Running from Source
 
