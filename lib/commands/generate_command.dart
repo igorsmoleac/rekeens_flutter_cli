@@ -1,4 +1,5 @@
 import 'package:args/command_runner.dart';
+import 'package:meta/meta.dart';
 import 'package:rekeens_flutter_cli/config/config_loader.dart';
 import 'package:rekeens_flutter_cli/config/hooks.dart';
 import 'package:rekeens_flutter_cli/generators/datasource_generator.dart';
@@ -12,11 +13,40 @@ import 'package:rekeens_flutter_cli/generators/service_generator.dart';
 import 'package:rekeens_flutter_cli/generators/test_generator.dart';
 import 'package:rekeens_flutter_cli/generators/usecase_generator.dart';
 
+typedef GeneratorHandler = Future<void> Function(GenerateInvocation invocation);
+
+final class GenerateInvocation {
+  const GenerateInvocation({
+    required this.positionalArguments,
+    required this.commandUsage,
+    required this.force,
+    required this.dryRun,
+    required this.withTests,
+    required this.addFields,
+    required this.removeFields,
+    required this.baseUrl,
+  });
+
+  final List<String> positionalArguments;
+  final String commandUsage;
+  final bool force;
+  final bool dryRun;
+  final bool withTests;
+  final List<String> addFields;
+  final List<String> removeFields;
+  final String? baseUrl;
+}
+
 class GenerateCommand extends Command<void> {
-  GenerateCommand({HookRunner? hookRunner, String? workingDirectory})
-    : _hookRunner =
-          hookRunner ?? HookRunner(workingDirectory: workingDirectory),
-      _workingDirectory = workingDirectory {
+  GenerateCommand({
+    HookRunner? hookRunner,
+    String? workingDirectory,
+    Map<String, GeneratorHandler>? generatorRegistry,
+  }) : _hookRunner =
+           hookRunner ?? HookRunner(workingDirectory: workingDirectory),
+       _workingDirectory = workingDirectory,
+       _generatorRegistry =
+           generatorRegistry ?? _createDefaultGeneratorRegistry() {
     argParser.addFlag(
       'force',
       abbr: 'f',
@@ -61,17 +91,23 @@ class GenerateCommand extends Command<void> {
   }
   final HookRunner _hookRunner;
   final String? _workingDirectory;
+  final Map<String, GeneratorHandler> _generatorRegistry;
 
-  final _featureGenerator = FeatureGenerator();
-  final _screenGenerator = ScreenGenerator();
-  final _modelGenerator = ModelGenerator();
-  final _repositoryGenerator = RepositoryGenerator();
-  final _serviceGenerator = ServiceGenerator();
-  final _providerGenerator = ProviderGenerator();
-  final _entityGenerator = EntityGenerator();
-  final _useCaseGenerator = UseCaseGenerator();
-  final _datasourceGenerator = DatasourceGenerator();
-  final _testGenerator = TestGenerator();
+  static const _supportedGeneratorTypes = <String>[
+    'feature',
+    'screen',
+    'model',
+    'repository',
+    'service',
+    'provider',
+    'entity',
+    'usecase',
+    'datasource',
+    'test',
+  ];
+
+  @visibleForTesting
+  Map<String, GeneratorHandler> get generatorRegistry => _generatorRegistry;
 
   @override
   String get name => 'generate';
@@ -153,181 +189,220 @@ class GenerateCommand extends Command<void> {
     List<String> addFields,
     List<String> removeFields,
   ) async {
-    switch (type) {
-      case 'feature':
-        await _featureGenerator.generate(
-          rest[1],
-          force: force,
-          dryRun: dryRun,
-          withTests: withTests,
+    final handler = _generatorRegistry[type];
+    if (handler == null) {
+      throw UsageException(
+        'Unknown generator type "$type". Available: '
+        '${_supportedGeneratorTypes.join(', ')}',
+        usage,
+      );
+    }
+
+    await handler(
+      GenerateInvocation(
+        positionalArguments: rest.sublist(1),
+        commandUsage: usage,
+        force: force,
+        dryRun: dryRun,
+        withTests: withTests,
+        addFields: addFields,
+        removeFields: removeFields,
+        baseUrl: type == 'datasource' && rest.length >= 3
+            ? _resolveBaseUrl()
+            : null,
+      ),
+    );
+  }
+
+  static Map<String, GeneratorHandler> _createDefaultGeneratorRegistry() {
+    return <String, GeneratorHandler>{
+      'feature': (invocation) async {
+        final generator = FeatureGenerator();
+        await generator.generate(
+          invocation.positionalArguments[0],
+          force: invocation.force,
+          dryRun: invocation.dryRun,
+          withTests: invocation.withTests,
         );
-        break;
-      case 'screen':
+      },
+      'screen': (invocation) async {
         _validateLength(
-          rest,
-          3,
+          invocation,
+          2,
           'rekeens generate screen <feature_name> <screen_name>',
         );
-        await _screenGenerator.generate(
-          rest[1],
-          rest[2],
-          force: force,
-          dryRun: dryRun,
-          withTests: withTests,
+        final generator = ScreenGenerator();
+        await generator.generate(
+          invocation.positionalArguments[0],
+          invocation.positionalArguments[1],
+          force: invocation.force,
+          dryRun: invocation.dryRun,
+          withTests: invocation.withTests,
         );
-        break;
-      case 'model':
-        final updateMode = addFields.isNotEmpty || removeFields.isNotEmpty;
+      },
+      'model': (invocation) async {
+        final updateMode =
+            invocation.addFields.isNotEmpty ||
+            invocation.removeFields.isNotEmpty;
         if (updateMode) {
           _validateLength(
-            rest,
-            3,
+            invocation,
+            2,
             'rekeens generate model <feature_name> <model_name> '
             '(--add-field <name:type> | --remove-field <name>)',
           );
-          if (rest.length > 3) {
+          if (invocation.positionalArguments.length > 2) {
             throw UsageException(
               'Positional fields cannot be combined with '
               '--add-field/--remove-field.',
-              usage,
+              invocation.commandUsage,
             );
           }
-          await _modelGenerator.updateFields(
-            rest[1],
-            rest[2],
-            addFields: addFields,
-            removeFields: removeFields,
-            dryRun: dryRun,
+          final generator = ModelGenerator();
+          await generator.updateFields(
+            invocation.positionalArguments[0],
+            invocation.positionalArguments[1],
+            addFields: invocation.addFields,
+            removeFields: invocation.removeFields,
+            dryRun: invocation.dryRun,
           );
-          break;
+          return;
         }
         _validateLength(
-          rest,
-          3,
+          invocation,
+          2,
           'rekeens generate model <feature_name> <model_name> [field:type ...]',
         );
-        await _modelGenerator.generate(
-          rest[1],
-          rest[2],
-          fields: rest.length > 3 ? rest.sublist(3) : null,
-          force: force,
-          dryRun: dryRun,
-          withTests: withTests,
+        final generator = ModelGenerator();
+        await generator.generate(
+          invocation.positionalArguments[0],
+          invocation.positionalArguments[1],
+          fields: invocation.positionalArguments.length > 2
+              ? invocation.positionalArguments.sublist(2)
+              : null,
+          force: invocation.force,
+          dryRun: invocation.dryRun,
+          withTests: invocation.withTests,
         );
-        break;
-      case 'repository':
+      },
+      'repository': (invocation) async {
         _validateLength(
-          rest,
-          3,
+          invocation,
+          2,
           'rekeens generate repository <feature_name> <repository_name>',
         );
-        await _repositoryGenerator.generate(
-          rest[1],
-          rest[2],
-          force: force,
-          dryRun: dryRun,
-          withTests: withTests,
+        final generator = RepositoryGenerator();
+        await generator.generate(
+          invocation.positionalArguments[0],
+          invocation.positionalArguments[1],
+          force: invocation.force,
+          dryRun: invocation.dryRun,
+          withTests: invocation.withTests,
         );
-        break;
-      case 'service':
+      },
+      'service': (invocation) async {
         _validateLength(
-          rest,
-          3,
+          invocation,
+          2,
           'rekeens generate service <feature_name> <service_name>',
         );
-        await _serviceGenerator.generate(
-          rest[1],
-          rest[2],
-          force: force,
-          dryRun: dryRun,
-          withTests: withTests,
+        final generator = ServiceGenerator();
+        await generator.generate(
+          invocation.positionalArguments[0],
+          invocation.positionalArguments[1],
+          force: invocation.force,
+          dryRun: invocation.dryRun,
+          withTests: invocation.withTests,
         );
-        break;
-      case 'provider':
+      },
+      'provider': (invocation) async {
         _validateLength(
-          rest,
-          3,
+          invocation,
+          2,
           'rekeens generate provider <feature_name> <provider_name>',
         );
-        await _providerGenerator.generate(
-          rest[1],
-          rest[2],
-          force: force,
-          dryRun: dryRun,
-          withTests: withTests,
+        final generator = ProviderGenerator();
+        await generator.generate(
+          invocation.positionalArguments[0],
+          invocation.positionalArguments[1],
+          force: invocation.force,
+          dryRun: invocation.dryRun,
+          withTests: invocation.withTests,
         );
-        break;
-      case 'entity':
+      },
+      'entity': (invocation) async {
         _validateLength(
-          rest,
-          3,
+          invocation,
+          2,
           'rekeens generate entity <feature_name> <entity_name>',
         );
-        await _entityGenerator.generate(
-          rest[1],
-          rest[2],
-          force: force,
-          dryRun: dryRun,
-          withTests: withTests,
+        final generator = EntityGenerator();
+        await generator.generate(
+          invocation.positionalArguments[0],
+          invocation.positionalArguments[1],
+          force: invocation.force,
+          dryRun: invocation.dryRun,
+          withTests: invocation.withTests,
         );
-        break;
-      case 'usecase':
+      },
+      'usecase': (invocation) async {
         _validateLength(
-          rest,
-          3,
+          invocation,
+          2,
           'rekeens generate usecase <feature_name> <usecase_name>',
         );
-        await _useCaseGenerator.generate(
-          rest[1],
-          rest[2],
-          force: force,
-          dryRun: dryRun,
-          withTests: withTests,
+        final generator = UseCaseGenerator();
+        await generator.generate(
+          invocation.positionalArguments[0],
+          invocation.positionalArguments[1],
+          force: invocation.force,
+          dryRun: invocation.dryRun,
+          withTests: invocation.withTests,
         );
-        break;
-      case 'datasource':
+      },
+      'datasource': (invocation) async {
         _validateLength(
-          rest,
-          3,
+          invocation,
+          2,
           'rekeens generate datasource <feature_name> <datasource_name>',
         );
-        final baseUrl = _resolveBaseUrl();
-        await _datasourceGenerator.generate(
-          rest[1],
-          rest[2],
-          baseUrl: baseUrl,
-          force: force,
-          dryRun: dryRun,
-          withTests: withTests,
+        final generator = DatasourceGenerator();
+        await generator.generate(
+          invocation.positionalArguments[0],
+          invocation.positionalArguments[1],
+          baseUrl: invocation.baseUrl,
+          force: invocation.force,
+          dryRun: invocation.dryRun,
+          withTests: invocation.withTests,
         );
-        break;
-      case 'test':
-        if (rest.length != 4) {
+      },
+      'test': (invocation) async {
+        if (invocation.positionalArguments.length != 3) {
           throw UsageException(
             'Expected: rekeens generate test <type> <feature_name> '
             '<component_name>',
-            usage,
+            invocation.commandUsage,
           );
         }
-        await _testGenerator.generate(
-          rest[1],
-          rest[2],
-          rest[3],
-          force: force,
-          dryRun: dryRun,
+        final generator = TestGenerator();
+        await generator.generate(
+          invocation.positionalArguments[0],
+          invocation.positionalArguments[1],
+          invocation.positionalArguments[2],
+          force: invocation.force,
+          dryRun: invocation.dryRun,
         );
-        break;
-      default:
-        throw UsageException(
-          'Unknown generator type "$type". Available: feature, screen, model, repository, service, provider, entity, usecase, datasource, test',
-          usage,
-        );
-    }
+      },
+    };
   }
 
-  void _validateLength(List<String> args, int expected, String usage) {
-    if (args.length < expected) {
-      throw UsageException('Expected: $usage', usage);
+  static void _validateLength(
+    GenerateInvocation invocation,
+    int expected,
+    String usageExample,
+  ) {
+    if (invocation.positionalArguments.length < expected) {
+      throw UsageException('Expected: $usageExample', usageExample);
     }
   }
 
