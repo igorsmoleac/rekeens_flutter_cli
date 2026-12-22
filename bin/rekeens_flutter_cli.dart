@@ -3,9 +3,11 @@ import 'dart:io';
 import 'package:args/command_runner.dart';
 import 'package:rekeens_flutter_cli/commands/config_command.dart';
 import 'package:rekeens_flutter_cli/commands/create_command.dart';
+import 'package:rekeens_flutter_cli/commands/diff_templates_command.dart';
 import 'package:rekeens_flutter_cli/commands/doctor_command.dart';
 import 'package:rekeens_flutter_cli/commands/generate_command.dart';
 import 'package:rekeens_flutter_cli/commands/list_command.dart';
+import 'package:rekeens_flutter_cli/commands/upgrade_command.dart';
 import 'package:rekeens_flutter_cli/utils/arg_preprocessor.dart';
 import 'package:rekeens_flutter_cli/utils/logger.dart';
 
@@ -23,7 +25,9 @@ void main(List<String> args) async {
         ..addCommand(DoctorCommand())
         ..addCommand(GenerateCommand())
         ..addCommand(ConfigCommand())
-        ..addCommand(ListCommand());
+        ..addCommand(ListCommand())
+        ..addCommand(DiffTemplatesCommand())
+        ..addCommand(UpgradeCommand());
 
   try {
     await runner.run(expandAliases(args));

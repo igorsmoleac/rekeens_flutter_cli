@@ -37,7 +37,7 @@ class ProjectFileWriter {
       packageRootOverride: templatesRootOverride,
     );
 
-    final variables = <String, String>{'project_name': projectName};
+    final variables = <String, String>{'project_name': p.basename(projectName)};
     final conditions = <String, bool>{
       'riverpod': stateManagement == 'riverpod',
       'bloc': stateManagement == 'bloc',
